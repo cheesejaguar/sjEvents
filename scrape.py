@@ -1,5 +1,5 @@
-import httplib
-import re
+from contextlib import closing
+from http.client import HTTPSConnection
 from bs4 import BeautifulSoup
 
 #import twitter
@@ -17,18 +17,20 @@ api = twitter.Api(consumer_key=my_consumer_key,
 '''
 user_token = ''
 
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+
 def crawl():
-    url = '/liveandlocal/'
-    connection = httplib.HTTPConnection('sjdowntown.com')
-    connection.request('GET', url)
-    response = connection.getresponse()
-    result_str = response.read()
-    connection.close()
-    if result_str == "":
-        print "Error."
-        return
-    else:
-        return result_str
+    with closing(HTTPSConnection('sjdowntown.com', timeout=10)) as connection:
+        connection.request('GET', '/liveandlocal/')
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise ValueError('Event feed returned HTTP {}'.format(response.status))
+            body = response.read(MAX_RESPONSE_BYTES + 1)
+    if not body or len(body) > MAX_RESPONSE_BYTES:
+        raise ValueError('Event feed is empty or exceeds the response limit')
+    return body
+
 
 class venue:
     def __init__(self,input):
@@ -37,7 +39,7 @@ class venue:
         self.website = input.contents[2].a["href"]
 
 class event: 
-    def __init__(self,input,column):
+    def __init__(self,input,column,days):
         self.text = input
         self.column = column
         self.day = days[column-4]
@@ -46,7 +48,7 @@ class event:
         self.time = temp[index-1] + ' ' + temp[index]
 
 def main():
-    soup = BeautifulSoup(crawl())
+    soup = BeautifulSoup(crawl(), "html.parser")
     raw = []
     venues = []
     events = []
@@ -64,7 +66,7 @@ def main():
     for each in raw:
         for all in range(4,len(raw[0])-1):
             if each.contents[all].text != '':
-                events.append(event(each.contents[all].text,all))
+                events.append(event(each.contents[all].text, all, days))
     for each in events:
-        print events[each]
+        print(each)
     
